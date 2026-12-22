@@ -40,7 +40,7 @@ module App::Services::Cli
 
   def self.setup_admin_user
     admin_name = ENV["ADMIN_NAME"]?
-    admin_api_key = ENV["ADMIN_API_KEY"]?
+    admin_api_key = ENV["ADMIN_API_KEY"]?.presence
 
     if admin_name && admin_api_key
       query = App::Lib::Database::Query.where(name: admin_name, api_key: admin_api_key).limit(1)
@@ -49,8 +49,12 @@ module App::Services::Cli
       return if existing_user
 
       puts "Admin user setup detected. Creating admin user..."
-      result = create_user(admin_name, admin_api_key)
-      puts result
+      user = App::Models::User.new
+      user.name = admin_name
+      user.api_key = admin_api_key
+      changeset = App::Lib::Database.insert(user)
+      # The operator already has the key, so keep it out of the logs.
+      puts changeset.valid? ? "New user created: Name: #{admin_name}" : changeset.errors
     else
       puts "Admin setup skipped: Missing ADMIN_NAME or ADMIN_API_KEY environment variables."
     end

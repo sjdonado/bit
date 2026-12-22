@@ -11,6 +11,30 @@ describe "API security and edge cases" do
     end
   end
 
+  it "rejects a blank API key even when a user was stored with one" do
+    user = create_test_user()
+    App::Lib::Database.raw_exec("UPDATE users SET api_key = '' WHERE id = ?", user.id)
+
+    get("/api/links", headers: HTTP::Headers{"X-Api-Key" => ""})
+    response.status_code.should eq(401)
+  ensure
+    App::Lib::Database.raw_exec("DELETE FROM users WHERE api_key = ''")
+  end
+
+  it "caps the clicks returned when creating or updating an existing link" do
+    user = create_test_user()
+    link = create_test_link(user, "https://example.com/many-clicks")
+    101.times { create_test_click(link) }
+    headers = HTTP::Headers{"Content-Type" => "application/json", "X-Api-Key" => user.api_key.to_s}
+    body = {"url" => "https://example.com/many-clicks"}.to_json
+
+    post("/api/links", headers: headers, body: body)
+    JSON.parse(response.body)["data"]["clicks"].size.should eq(100)
+
+    put("/api/links/#{link.id}", headers: headers, body: body)
+    JSON.parse(response.body)["data"]["clicks"].size.should eq(100)
+  end
+
   it "answers unmatched routes and methods with JSON" do
     headers = HTTP::Headers{"X-Api-Key" => create_test_user().api_key.to_s}
 

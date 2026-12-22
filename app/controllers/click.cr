@@ -4,6 +4,9 @@ module App::Controllers
     include App::Lib
     include App::Services
 
+    # Visitors control these values; the limit bounds storage and user-agent regex time.
+    MAX_FIELD_SIZE = 1024
+
     def self.redirect_handler
       ->(env : HTTP::Server::Context) {
         link_id, url = Database.raw_query("SELECT id, url FROM links WHERE slug = (?) LIMIT 1", env.params.url["slug"]) do |result|
@@ -25,15 +28,17 @@ module App::Controllers
         spawn do
           begin
             client_ip = IpLookup.ip_from_address(remote_address)
-            family, _, _, os = UserAgent.parse(env.request.headers["User-Agent"]? || "")
+            stored_agent = env.request.headers["User-Agent"]?.try(&.[0, MAX_FIELD_SIZE])
+            family, _, _, os = UserAgent.parse(stored_agent || "")
 
             click = App::Models::Click.new
             click.link_id = link_id
             click.country = client_ip ? IpLookup.country(client_ip) : nil
-            click.user_agent = env.request.headers["User-Agent"]?
+            click.user_agent = stored_agent
             click.browser = family
             click.os = os.try &.[0]
-            click.referer = env.request.headers["Referer"]?.try { |r| URI.parse(r).host rescue r } || env.params.query["utm_source"]? || "Direct"
+            referer = env.request.headers["Referer"]?.try { |r| URI.parse(r).host rescue r } || env.params.query["utm_source"]? || "Direct"
+            click.referer = referer[0, MAX_FIELD_SIZE]
 
             Database.insert(click)
           rescue ex

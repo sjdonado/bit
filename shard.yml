@@ -15,7 +15,7 @@ targets:
 dependencies:
   kemal:
     github: kemalcr/kemal
-    version: 1.14.0
+    version: 1.15.0
   sqlite3:
     github: crystal-lang/crystal-sqlite3
   crecto:

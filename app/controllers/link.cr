@@ -13,8 +13,9 @@ module App::Controllers
       url = body["url"].to_s
 
       query = Database::Query.where(url: url, user_id: current_user_id).limit(1)
-      existing_link = Database.all(Link, query, preload: [:clicks]).first?
+      existing_link = Database.all(Link, query).first?
       if existing_link
+        existing_link.clicks = recent_clicks(existing_link.id.as(Int64))
         return render_json({"data" => App::Serializers::Link.new(existing_link)})
       end
 
@@ -52,10 +53,7 @@ module App::Controllers
       link = Database.all(Link, query).first?
       raise App::NotFoundException.new(@env) if link.nil?
 
-      clicks_query = Database::Query.where(link_id: link_id)
-                                   .order_by("id DESC")
-                                   .limit(100)
-      link.clicks = Database.all(Click, clicks_query)
+      link.clicks = recent_clicks(link_id)
 
       render_json({"data" => App::Serializers::Link.new(link)})
     end
@@ -85,11 +83,15 @@ module App::Controllers
       new_url = body["url"].to_s
 
       query = Database::Query.where(id: id).limit(1)
-      link = Database.all(Link, query, preload: [:clicks]).first?
+      link = Database.all(Link, query).first?
 
       raise App::NotFoundException.new(@env) if link.nil?
       raise App::ForbiddenException.new(@env) if link.user_id != current_user_id
-      return render_json({"data" => App::Serializers::Link.new(link)}) if new_url == link.url
+
+      if new_url == link.url
+        link.clicks = recent_clicks(id)
+        return render_json({"data" => App::Serializers::Link.new(link)})
+      end
 
       # Check for existing URL
       existing_query = Database::Query.where(url: new_url, user_id: current_user_id).limit(1)
@@ -105,6 +107,7 @@ module App::Controllers
         raise App::UnprocessableEntityException.new(@env, map_changeset_errors(changeset.errors))
       end
 
+      link.clicks = recent_clicks(id)
       render_json({"data" => App::Serializers::Link.new(link)})
     end
 
@@ -125,6 +128,11 @@ module App::Controllers
       end
 
       @env.response.status_code = 204
+    end
+
+    # Anyone can add clicks, so a link response never loads all of them.
+    private def recent_clicks(link_id : Int64)
+      Database.all(Click, Database::Query.where(link_id: link_id).order_by("id DESC").limit(100))
     end
 
     private def current_user : User
