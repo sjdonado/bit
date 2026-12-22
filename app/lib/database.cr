@@ -20,8 +20,11 @@ module App::Lib
       conf.uri = URL
     end
 
-    if ENV["ENV"] == "development"
-      Crecto::DbLogger.set_handler(STDOUT)
-    end
+    # Logs bound values, API keys included, so production builds leave it out whatever ENV is at runtime.
+    {% if env("ENV") != "production" %}
+      if ENV["ENV"] == "development"
+        Crecto::DbLogger.set_handler(STDOUT)
+      end
+    {% end %}
   end
 end
